@@ -1,0 +1,6 @@
+[
+  {
+    "name": "preoss-parking-uat",
+    "imageUri": "<ACCOUNT_ID>.dkr.ecr.ap-south-1.amazonaws.com/preoss-parking-uat:<IMAGE_TAG>"
+  }
+]

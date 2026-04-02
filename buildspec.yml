@@ -1,0 +1,57 @@
+version: 0.2
+
+# ─────────────────────────────────────────────────────────────────
+# AWS CodeBuild – Preoss Parking UAT
+# Builds Docker image, pushes to ECR, outputs imagedefinitions.json
+# ─────────────────────────────────────────────────────────────────
+
+env:
+  variables:
+    AWS_DEFAULT_REGION: "ap-south-1"
+    IMAGE_REPO_NAME: "preoss-parking-uat"
+    CONTAINER_NAME: "preoss-parking-uat"
+  parameter-store:
+    AWS_ACCOUNT_ID: "/preoss/parking/uat/aws-account-id"
+
+phases:
+  install:
+    runtime-versions:
+      nodejs: 18
+    commands:
+      - echo "Installing dependencies..."
+      - cd src && npm ci
+
+  pre_build:
+    commands:
+      - echo "Running tests..."
+      - cd src && npm test
+      - echo "Logging in to Amazon ECR..."
+      - aws ecr get-login-password --region $AWS_DEFAULT_REGION | docker login --username AWS --password-stdin $AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com
+      - IMAGE_TAG=$(echo $CODEBUILD_RESOLVED_SOURCE_VERSION | cut -c 1-7)
+      - ECR_REPO_URI=$AWS_ACCOUNT_ID.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com/$IMAGE_REPO_NAME
+
+  build:
+    commands:
+      - echo "Building Docker image..."
+      - docker build -t $IMAGE_REPO_NAME:$IMAGE_TAG .
+      - docker tag $IMAGE_REPO_NAME:$IMAGE_TAG $ECR_REPO_URI:$IMAGE_TAG
+      - docker tag $IMAGE_REPO_NAME:$IMAGE_TAG $ECR_REPO_URI:latest
+
+  post_build:
+    commands:
+      - echo "Pushing Docker image to ECR..."
+      - docker push $ECR_REPO_URI:$IMAGE_TAG
+      - docker push $ECR_REPO_URI:latest
+      - echo "Writing imagedefinitions.json..."
+      - printf '[{"name":"%s","imageUri":"%s"}]' $CONTAINER_NAME $ECR_REPO_URI:$IMAGE_TAG > imagedefinitions.json
+      - cat imagedefinitions.json
+
+artifacts:
+  files:
+    - imagedefinitions.json
+    - appspec.yml
+    - taskdef.json
+
+cache:
+  paths:
+    - src/node_modules/**/*

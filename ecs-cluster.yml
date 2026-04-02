@@ -1,0 +1,94 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: "ECS Cluster – Preoss Parking UAT"
+
+Parameters:
+  Environment:
+    Type: String
+    Default: uat
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+  PrivateSubnet1:
+    Type: AWS::EC2::Subnet::Id
+  PrivateSubnet2:
+    Type: AWS::EC2::Subnet::Id
+
+Resources:
+
+  # ── ECS Cluster ───────────────────────────────────────────────
+  ECSCluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: !Sub "preoss-parking-${Environment}"
+      CapacityProviders:
+        - FARGATE
+        - FARGATE_SPOT
+      DefaultCapacityProviderStrategy:
+        - CapacityProvider: FARGATE
+          Weight: 1
+          Base: 1
+        - CapacityProvider: FARGATE_SPOT
+          Weight: 3
+      ClusterSettings:
+        - Name: containerInsights
+          Value: enabled
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: preoss-parking
+
+  # ── ECS Service Security Group ─────────────────────────────────
+  ECSServiceSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: "Allow traffic from ALB to ECS tasks"
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 3000
+          ToPort: 3000
+          SourceSecurityGroupId: !ImportValue preoss-parking-uat-alb-sg
+      Tags:
+        - Key: Name
+          Value: !Sub "preoss-parking-${Environment}-ecs-sg"
+
+  # ── ECS Service ────────────────────────────────────────────────
+  ECSService:
+    Type: AWS::ECS::Service
+    Properties:
+      ServiceName: !Sub "preoss-parking-${Environment}"
+      Cluster: !Ref ECSCluster
+      LaunchType: FARGATE
+      DesiredCount: 2
+      DeploymentController:
+        Type: CODE_DEPLOY                          # Blue/Green via CodeDeploy
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          Subnets:
+            - !Ref PrivateSubnet1
+            - !Ref PrivateSubnet2
+          SecurityGroups:
+            - !Ref ECSServiceSecurityGroup
+          AssignPublicIp: DISABLED
+      LoadBalancers:
+        - ContainerName: preoss-parking-uat
+          ContainerPort: 3000
+          TargetGroupArn: !ImportValue preoss-parking-uat-tg-blue
+
+  # ── CloudWatch Log Group ───────────────────────────────────────
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/ecs/preoss-parking-${Environment}"
+      RetentionInDays: 14
+
+Outputs:
+  ClusterName:
+    Value: !Ref ECSCluster
+    Export:
+      Name: preoss-parking-uat-cluster
+
+  ECSServiceName:
+    Value: !GetAtt ECSService.Name
+    Export:
+      Name: preoss-parking-uat-service

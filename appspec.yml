@@ -1,0 +1,30 @@
+version: 0.0
+
+# ─────────────────────────────────────────────────────────────────
+# AWS CodeDeploy – Blue/Green deployment for ECS
+# Preoss Parking UAT
+# ─────────────────────────────────────────────────────────────────
+
+Resources:
+  - TargetService:
+      Type: AWS::ECS::Service
+      Properties:
+        TaskDefinition: <TASK_DEFINITION>          # Replaced by CodePipeline
+        LoadBalancerInfo:
+          ContainerName: "preoss-parking-uat"
+          ContainerPort: 3000
+        PlatformVersion: "LATEST"
+        NetworkConfiguration:
+          AwsvpcConfiguration:
+            Subnets:
+              - <SUBNET_ID_1>                      # Replace with actual subnet IDs
+              - <SUBNET_ID_2>
+            SecurityGroups:
+              - <SECURITY_GROUP_ID>
+            AssignPublicIp: "DISABLED"
+
+Hooks:
+  # Run smoke tests against the replacement (green) task set
+  - BeforeAllowTraffic: "BeforeAllowTrafficHook"
+  # Validate after traffic shifts
+  - AfterAllowTraffic: "AfterAllowTrafficHook"
